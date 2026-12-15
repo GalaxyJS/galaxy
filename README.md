@@ -36,9 +36,7 @@ const app = await boot({
 app.start();
 ```
 
-**Migrating from v3:** Replace `text: '<>data.name'` with `text: ref.data.name`.
-Replace `text: (name = '<>data.name') => name.toUpperCase()` with
-`text: () => ref.data.name().toUpperCase()`. Strings are now literal. GalaxyJS no longer parses function source or generates JavaScript to evaluate bindings.
+Pass `ref.data.name` directly to display a value. Call it in an expression to transform the value, for example `text: () => ref.data.name().toUpperCase()`.
 
 - **Direct paths** are immutable, reusable descriptors. They resolve against each rendered scope. Use them for two-way `value`, `checked` and `selected` models. Write to `scope.data` in event handlers, not through a ref.
 - **Expressions** run once initially, then once per microtask batch of relevant writes. Only synchronous `ref.path()` calls register reads. In the example, changing `name` in guest mode updates the paragraph but skips the heading. Reading `scope.data` directly does not register a dependency. Calls outside evaluation, calls with arguments and returning a ref instead of calling it are errors.
