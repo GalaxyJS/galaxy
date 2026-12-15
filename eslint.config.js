@@ -2,7 +2,7 @@ import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
 import globals from "globals";
 
-const projectFiles = ["main.js", "test.js", "vite.config.js", "eslint.config.js", "src/**/*.js"];
+const projectFiles = ["main.js", "test.js", "vite.config.js", "eslint.config.js", "src/**/*.js", "tests/**/*.js"];
 
 export default defineConfig([
   {
