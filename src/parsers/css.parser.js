@@ -1,5 +1,5 @@
-(function (GMC) {
-  GMC.registerParser('text/css', parser);
+(function (_galaxy) {
+  // _galaxy.FETCH_CONTENT_PARSERS['text/css'] = parser;
 
   const hosts = {};
 
@@ -48,7 +48,7 @@
     return {
       imports: [],
       source: async function (Scope) {
-        const ids = getHostId(Scope.systemId);
+        const ids = getHostId(Scope.moduleId);
         const cssRules = rulesForCssText(content);
         const hostSuffix = '[' + ids.host + ']';
         // const contentSuffix = '[' + ids.content + ']';
@@ -67,6 +67,7 @@
           let selectorText = css.selectorText.replace(selector, selectorReplacer);
 
           css.selectorText = selectorText.replace(host, hostSuffix);
+          console.log( css)
           parsedCSSRules.push(css.cssText);
         });
         const parsedCSSText = parsedCSSRules.join('\n');
@@ -75,7 +76,7 @@
           _temp: true,
           tag: 'style',
           type: 'text/css',
-          id: Scope.systemId,
+          id: Scope.moduleId,
           text: parsedCSSText,
           _create() {
             const parent = this.parent;
@@ -87,4 +88,4 @@
       }
     };
   }
-})(Galaxy.Module.Content);
+})(Galaxy);

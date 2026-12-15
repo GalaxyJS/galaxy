@@ -1,6 +1,7 @@
 {
   "name": "galaxyjs",
   "version": "4.0.0",
+  "type": "module",
   "keywords": [
     "modular",
     "web components",
@@ -17,24 +18,32 @@
   },
   "license": "MIT",
   "scripts": {
-    "site-development": "node site-development-server.mjs"
+    "dev": "npx vite",
+    "build": "npx vite build",
+    "preview": "npx vite preview",
+    "lint": "npx eslint .",
+    "lint:fix": "npx eslint . --fix",
+    "format": "npx prettier . --write",
+    "format:check": "npx prettier . --check",
+    "test": "node --test tests/*.test.js"
   },
-  "engines": {
-    "node": ">=13.0.0",
-    "npm": ">=7.0.0"
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/galaxy.js",
+  "module": "./dist/galaxy.js",
+  "exports": {
+    ".": {
+      "import": "./dist/galaxy.js"
+    }
   },
   "contributors": [],
   "devDependencies": {
-    "@babel/core": "^7.20.12",
-    "@babel/preset-env": "^7.20.2",
-    "@web/dev-server": "^0.1.35",
-    "eslint": "^5.16.0",
-    "gulp": "^4.0.2",
-    "gulp-babel": "^8.0.0",
-    "gulp-concat": "^2.6.1",
-    "gulp-preprocess": "^4.0.2",
-    "gulp-uglify": "^3.0.2",
-    "pump": "^3.0.0",
-    "watch": "^1.0.2"
+    "@eslint/js": "^10.0.1",
+    "eslint": "10.17.0",
+    "globals": "^17.6.0",
+    "playwright": "^1.66.0",
+    "prettier": "3.8.3",
+    "vite": "^8.4.4"
   }
 }

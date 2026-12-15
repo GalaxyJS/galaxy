@@ -1,101 +1,57 @@
-/* global Galaxy */
-Galaxy.Module = /** @class */ (function () {
-
+class Module {
   /**
    *
-   * @param {object} module
-   * @param {Galaxy.Scope} scope
-   * @param {string} source
-   * @param {boolean} native
-   * @constructor
-   * @memberOf Galaxy
+   * @param {Scope} scope
    */
-  function Module(module, scope, source, native) {
-    this.id = module.id;
-    this.systemId = module.systemId;
-    this.source = source;
-    this.path = module.path || null;
-    this.importId = module.importId || module.path;
-    this.addOns = module.addOns || {};
-    this.addOnProviders = {};
+  constructor(scope) {
+    this.id = scope.moduleId;
+    this.source = typeof scope.source === "function" ? scope.source : null;
+    this.path = scope.path || null;
     this.scope = scope;
-    this.native = native || false;
+    this.scope.source = "consumed";
   }
 
-  Module.prototype = {
-    init: function () {
-      const providers = this.addOnProviders;
-      Reflect.deleteProperty(this, 'source');
-      Reflect.deleteProperty(this, 'addOnProviders');
+  init() {
+    return new Promise(async (resolve, reject) => {
+      const module = this;
+      try {
+        const source = module.source || (await import(/* @vite-ignore */"/" + module.path)).default;
+        let moduleSource = source;
 
-      for (let addOnName in this.addOns) {
-        providers[addOnName].startInstance(this.addOns[addOnName], this);
+        if (typeof source !== "function") {
+          moduleSource = function() {
+            console.error("Can't find default function in %c" + module.path, "font-weight: bold;");
+          };
+        }
+
+        const output = moduleSource.call(null, module.scope) || null;
+        const proceed = () => {
+          this.scope.trigger("module.init");
+          return resolve(module);
+        };
+
+        // if the function is not async, output would be undefined
+        if (output) {
+          output.then(proceed);
+        } else {
+          proceed();
+        }
+      } catch (error) {
+        console.error(error.message + ": " + module.path);
+        // console.warn('Search for es6 features in your code and remove them if your browser does not support them, e.g. arrow function');
+        console.trace(error);
+        reject();
       }
-
-      this.scope.trigger('module.init');
-    },
-
-    start: function () {
-      this.scope.trigger('module.start');
-    },
-
-    destroy: function () {
-      this.scope.trigger('module.destroy');
-    },
-
-    addAddOn: function (addOnProvider) {
-      const h = addOnProvider.handler;
-      this.addOnProviders[addOnProvider.name] = h;
-      this.addOns[addOnProvider.name] = h.provideInstance(this.scope, this);
-    }
-  };
-
-  return Module;
-})();
-
-Galaxy.Module.Content = /** @class */ (function () {
-  const parsers = {};
-
-  /**
-   *
-   * @param {Galaxy.Module.Content} ModuleContent
-   * @returns {*}
-   */
-  Content.parse = function (ModuleContent) {
-    const safeType = (ModuleContent.type || '').split(';')[0];
-    const parser = parsers[safeType];
-
-    if (parser) {
-      return parser.call(null, ModuleContent.content, ModuleContent.metaData);
-    }
-
-    return parsers['default'].call(null, ModuleContent.content, ModuleContent.metaData);
-  };
-
-  /**
-   *
-   * @param {string} type
-   * @param {function} parser
-   */
-  Content.registerParser = function (type, parser) {
-    parsers[type] = parser;
-  };
-
-  /**
-   *
-   * @param {string} type
-   * @param {*} content
-   * @param {*} metaData
-   * @constructor
-   * @memberOf Galaxy.Module
-   */
-  function Content(type, content, metaData) {
-    this.type = type;
-    this.content = content;
-    this.metaData = metaData;
+    });
   }
 
-  Content.prototype = {};
+  start() {
+    this.scope.trigger("module.start");
+  }
 
-  return Content;
-})();
+  destroy() {
+    this.scope.trigger("module.destroy");
+  }
+}
+
+export default Module;
