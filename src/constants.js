@@ -132,6 +132,7 @@ export const VALID_TAG_NAMES = [
   'del',
   'details',
   'dfn',
+  'dialog',
   'dir',
   'div',
   'dl',

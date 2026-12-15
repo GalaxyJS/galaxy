@@ -439,3 +439,21 @@ test("module input refs forward writes and are released with the module", async 
     0,
   );
 });
+
+test("native dialog and SVG elements are valid blueprint targets", async () => {
+  const warnings = [];
+  page.on("console", (message) => {
+    if (message.text().includes("Invalid component/tag")) warnings.push(message.text());
+  });
+  await page.evaluate(() => {
+    const { view, ref, scope } = window.app;
+    scope.data.label = "Search";
+    view.blueprint({
+      tag: "dialog",
+      "aria-label": ref.data.label,
+      children: { tag: document.createElementNS("http://www.w3.org/2000/svg", "svg") },
+    });
+  });
+  assert.equal(await page.locator("dialog[aria-label=Search] svg").count(), 1);
+  assert.deepEqual(warnings, []);
+});

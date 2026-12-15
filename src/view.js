@@ -376,7 +376,7 @@ View.prototype = {
     const bindings = [];
     let componentScope = scopeData;
     let componentBlueprint = blueprint;
-    if (key) {
+    if (key && !(key instanceof Node)) {
       if (key in this._components) {
         if (blueprint.props && typeof blueprint.props !== "object") {
           throw new Error("The `props` must be a literal object.");
