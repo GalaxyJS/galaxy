@@ -81,9 +81,9 @@ function resolvePath(scope, node, path, repeat = false) {
     }
     const value = Object.hasOwn(rd.data, key) ? rd.data[key] : undefined;
     const object = value !== null && typeof value === "object";
+    rd.addKeyToShadow(key, repeat && i === path.length - 1 && !object);
     if (i === path.length - 1) {
       if (object && !rd.shadow[key]) new ReactiveData(key, value, rd);
-      else rd.addKeyToShadow(key, repeat);
       return { rd, key };
     }
     rd = rd.shadow[key] || new ReactiveData(key, object ? value : null, rd);
@@ -110,7 +110,7 @@ export function bindProperty(node, key, value, scope) {
 
 // Component props and module inputs can contain callbacks. Only DOM maps
 // (class, style and dataset) evaluate their function-valued entries.
-export function bind_subjects_to_data(node, subjects, scope, cloneSubject, bindings = node.bindings, expressions = true) {
+export function bind_subjects_to_data(node, subjects, scope, cloneSubject, inputs) {
   const target = cloneSubject ? clone(subjects) : subjects;
   for (const name of obj_keys(target)) {
     const value = target[name];
@@ -126,14 +126,14 @@ export function bind_subjects_to_data(node, subjects, scope, cloneSubject, bindi
         },
       });
       rd.addNode(target, name, key);
-      bindings.push(() => rd.removeNode(target));
-    } else if (expressions && typeof value === "function") {
+      (inputs || node.bindings).push(() => rd.removeNode(target));
+    } else if (!inputs && typeof value === "function") {
       bindExpression(node, value, (path) => resolvePath(scope, node, path), (next) => {
         target[name] = next;
         Observer.notify(target, name, next);
       });
     } else if (value && typeof value === "object" && !Array.isArray(value) && !value.__singleton__) {
-      bind_subjects_to_data(node, value, scope, false, bindings, expressions);
+      bind_subjects_to_data(node, value, scope, false, inputs);
     }
   }
   return target;
@@ -217,6 +217,9 @@ export function get_property_setter_for_node(blueprintProperty, viewNode, scopeP
 export function set_property_for_node(viewNode, propertyKey, value) {
   const bpKey = propertyKey + "_" + viewNode.node.nodeType;
   let property = NODE_BLUEPRINT_PROPERTY_MAP[bpKey] || NODE_BLUEPRINT_PROPERTY_MAP[propertyKey];
+  if (!property && propertyKey.startsWith("on") && propertyKey in viewNode.node) {
+    property = { type: "event" };
+  }
   if (!property) {
     property = { type: "prop" };
     if (!(propertyKey in viewNode.node) && "setAttribute" in viewNode.node) {
@@ -382,7 +385,7 @@ View.prototype = {
         componentScope = create_child_scope(scopeData);
         Object.assign(componentScope, clone(blueprint.props || {}));
 
-        bind_subjects_to_data(null, componentScope, scopeData, false, bindings, false);
+        bind_subjects_to_data(null, componentScope, scopeData, false, bindings);
         componentBlueprint = this._components[key].call(null, componentScope, blueprint, this);
         if (blueprint instanceof Array) {
           throw new Error("A component's blueprint can NOT be an array. A component must have only one root node.");
@@ -466,6 +469,14 @@ View.prototype = {
 
       return result;
     } else if (blueprint instanceof Object) {
+      // A repeat template has no row scope yet. Only install the list; its
+      // component factory, maps and lifecycle hooks belong to each real row.
+      if (blueprint.repeat) {
+        const template = new ViewNode(blueprint, parent, _this, scopeData);
+        parent.registerChild(template, position);
+        install_property_for_node(template, scopeData, "repeat", blueprint.repeat);
+        return template;
+      }
       const component = _this.getComponent(blueprint.tag, blueprint, scopeData);
       let propertyValue, propertyKey;
       const _blueprint = component.blueprint;
@@ -494,9 +505,9 @@ View.prototype = {
         if (propertyKey === "children") continue;
 
         propertyValue = _blueprint[propertyKey];
-        if (viewNode.virtual) continue;
         const type = NODE_BLUEPRINT_PROPERTY_MAP[propertyKey]?.type;
-        if (typeof propertyValue === "function" && type !== "none" && type !== "event" &&
+        const event = type === "event" || (propertyKey.startsWith("on") && propertyKey in viewNode.node);
+        if (typeof propertyValue === "function" && type !== "none" && !event &&
             !propertyKey.startsWith("_") && propertyKey !== "animations" && propertyKey !== "on") {
           bindProperty(viewNode, propertyKey, propertyValue, component.scopeData);
         } else {

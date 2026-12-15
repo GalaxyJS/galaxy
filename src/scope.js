@@ -29,16 +29,14 @@ export default class Scope {
     this.eventHandlers = {};
     this.observers = [];
 
-    const _data = this.element.data
-      ? bind_subjects_to_data(
-        this.element,
-        this.element.data,
-        this.parentScope,
-        true,
-        this.element.bindings,
-        false,
-      )
+    // The viewport can outlive this module and load another one.
+    const inputs = [];
+    const _data = this.element?.data
+      ? bind_subjects_to_data(this.element, this.element.data, this.parentScope, true, inputs)
       : {};
+    if (inputs.length) {
+      this.on("module.destroy", () => inputs.splice(0).forEach(dispose => dispose()));
+    }
     def_prop(this, "data", {
       enumerable: true,
       configurable: true,

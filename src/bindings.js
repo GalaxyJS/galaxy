@@ -7,7 +7,9 @@ function createRef(path) {
   const read = (...args) => {
     if (args.length) throw new TypeError("Refs are read-only; write to scope.data instead.");
     if (!activeReader) {
-      throw new Error(`ref.${path.join(".")}() can only be read in a synchronous binding expression.`);
+      throw new Error(
+        `ref.${path.join(".")}() can only be read in a synchronous binding expression.`,
+      );
     }
     return activeReader(path);
   };
@@ -72,7 +74,8 @@ export function bindExpression(node, expression, resolve, apply) {
     let value;
     try {
       value = expression.call(node, node.data);
-      if (paths.has(value)) throw new TypeError("Call the ref inside an expression, or bind it directly.");
+      if (paths.has(value))
+        throw new TypeError("Call the ref inside an expression, or bind it directly.");
     } catch (error) {
       dispose();
       throw error;

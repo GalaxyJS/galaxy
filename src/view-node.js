@@ -265,7 +265,7 @@ function ViewNode(blueprint, parent, view, nodeData) {
     def_prop(_this.placeholder, "__vn__", REFERENCE_TO_THIS);
   }
 
-  if (_this.blueprint._create) {
+  if (!_this.blueprint.repeat && _this.blueprint._create) {
     _this.blueprint._create.call(_this, _this.data);
   }
 }
@@ -526,6 +526,9 @@ ViewNode.prototype = {
       hasAnimation = hasAnimation || _this.hasAnimation(children);
       _this.prepareLeaveAnimation(hasAnimation, children);
       _this.clean(hasAnimation, children);
+    } else if (!_this.virtual) {
+      // Detached `if` subtrees still own live bindings until destruction.
+      destroy_nodes(_this.getChildNodes(), hasAnimation);
     }
 
     _this.properties.forEach((reactiveData) => reactiveData.removeNode(_this));

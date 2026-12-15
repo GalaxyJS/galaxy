@@ -28,6 +28,7 @@ const KEYS_TO_REMOVE_FOR_ARRAY = [
 ];
 const obj_keys = Object.keys;
 const def_prop = Object.defineProperty;
+const reactiveSetters = new WeakSet();
 const scope_builder = function (id) {
   return {
     id: id || 'Scope',
@@ -210,11 +211,9 @@ function ReactiveData(id, data, p) {
       }
 
       this.data = {};
-      if (this.parent.data[id]) {
-        new ReactiveData(id, this.parent.data[id], this.parent);
-      } else {
-        this.parent.makeReactiveObject(this.parent.data, id, true);
-      }
+      // Do not wrap an existing reactive setter a second time: that would
+      // detach the newly installed array mutators during the same assignment.
+      this.parent.addKeyToShadow(id);
     }
 
     if (!Object.isExtensible(this.data)) {
@@ -257,6 +256,7 @@ ReactiveData.prototype = {
     }
   },
   setData: function (data) {
+    if (data === this.data) return;
     this.removeMyRef();
 
     if (!(data instanceof Object)) {
@@ -331,16 +331,25 @@ ReactiveData.prototype = {
     }
 
     const property = Object.getOwnPropertyDescriptor(data, key);
-    const getter = property && property.get;
-    const setter = property && property.set;
+    const getter = property?.get;
+    const setter = property?.set;
+    if (reactiveSetters.has(setter)) {
+      this.shadow[key] ??= null;
+      this.sync(key, value, false, false);
+      return;
+    }
 
-    def_prop(data, key, {
+    const descriptor = {
       get: function () {
         return getter ? getter.call(data) : value;
       },
       set: function (val) {
         const thisRD = data.__rd__;
         setter && setter.call(data, val);
+        if (!thisRD) {
+          value = val;
+          return;
+        }
         if (value === val) {
           // If value is array, then sync should be called so nodes that are listening to array itself get updated
           if (val instanceof Array) {
@@ -353,13 +362,13 @@ ReactiveData.prototype = {
         }
 
         value = val;
+        if (shadow) thisRD.makeKeyEnum(key);
 
         // This means that the property suppose to be an object and there is probably an active binds to it
         // the active bind could be in one of the ref, so we have to check all the ref shadows
         for (let i = 0, len = thisRD.refs.length; i < len; i++) {
           const ref = thisRD.refs[i];
           if (ref.shadow[key]) {
-            ref.makeKeyEnum(key);
             // setData provide downward data flow
             ref.shadow[key].setData(val);
           }
@@ -369,7 +378,9 @@ ReactiveData.prototype = {
       },
       enumerable: !shadow,
       configurable: true
-    });
+    };
+    reactiveSetters.add(descriptor.set);
+    def_prop(data, key, descriptor);
 
     if (this.shadow[key]) {
       this.shadow[key].setData(value);
@@ -407,7 +418,7 @@ ReactiveData.prototype = {
     initialChanges.init = initialChanges;
     def_prop(arr, 'changes', {
       enumerable: false,
-      configurable: false,
+      configurable: true,
       writable: true,
       value: initialChanges
     });
@@ -558,13 +569,10 @@ ReactiveData.prototype = {
         for (const method of KEYS_TO_REMOVE_FOR_ARRAY) {
           Reflect.deleteProperty(_data, method);
         }
+      } else {
+        // Its accessors keep storing values but no longer publish to this path.
+        Reflect.deleteProperty(_data, '__rd__');
       }
-      // This cause an issue since the properties are still reactive
-      // else if (_data instanceof Object) {
-      //   Reflect.deleteProperty(_data, '__rd__');
-      // }
-      // TODO: Should be tested as much as possible to make sure it works with no bug
-      // TODO: We either need to return the object to its original state or do nothing
     }
     // if I am the original reference and not the only one
     else {
@@ -681,17 +689,12 @@ ReactiveData.prototype = {
    * @param {boolean} isArray
    */
   addKeyToShadow: function (key, isArray) {
-    // Don't empty the shadow object if it exists
-    if (!(key in this.shadow)) {
-      if (isArray) {
-        this.shadow[key] = new ReactiveData(key, [], this);
-      } else {
-        this.shadow[key] = null;
-      }
-    }
-
-    if (!this.data.hasOwnProperty(key)) {
+    // A property may have been assigned after walk(), before its first read.
+    if (!(key in this.shadow) && !Array.isArray(this.data)) {
       this.makeReactiveObject(this.data, key, false);
+    }
+    if (isArray && !this.shadow[key]) {
+      this.shadow[key] = new ReactiveData(key, [], this);
     }
   },
   /**
@@ -708,7 +711,11 @@ ReactiveData.prototype = {
       } else if (keys.indexOf(key) === -1) {
         // This will make sure that UI is updated properly
         // for properties that has been removed from data
-        this.sync(key, undefined, false, false);
+        if (!Object.hasOwn(this.data, key)) {
+          this.makeReactiveObject(this.data, key, true);
+        } else {
+          this.sync(key, undefined, false, false);
+        }
       }
     }
   },

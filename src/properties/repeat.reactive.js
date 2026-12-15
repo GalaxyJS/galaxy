@@ -76,7 +76,9 @@ export const repeat_property = {
       }
 
       if (value instanceof ArrayChange) {
-        changes = value;
+        // Expression runs can coalesce several mutations, so the latest delta
+        // alone cannot describe the complete list. Direct refs stay incremental.
+        changes = value.init ? value.init.getInstance() : value;
       } else if (value instanceof Array) {
         const initialChanges = new ArrayChange();
         initialChanges.original = value;

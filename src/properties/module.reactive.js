@@ -13,7 +13,8 @@ export const module_property = {
       scope: scope
     };
   },
-  install: function () {
+  install: function (cache) {
+    this.bindings.push(() => cache.loadedModule?.destroy());
     return true;
   },
 
