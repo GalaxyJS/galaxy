@@ -1,4 +1,4 @@
-import { get_bindings } from "../bindings.js";
+import { refPath } from "../bindings.js";
 
 export const selected_property = {
   type: "prop",
@@ -26,11 +26,10 @@ export const selected_property = {
 
     // Don't do anything if the node is an option tag
     if (viewNode.blueprint.tag === "select") {
-      const bindings = get_bindings(viewNode.blueprint.selected);
-      const id = bindings.propertyKeys[0].split(".").pop();
+      const id = refPath(viewNode.blueprint.selected).at(-1);
       const nativeNode = viewNode.node;
-      nativeNode.addEventListener("change", (event) => {
-        console.log(viewNode.node, "SELECTED", event);
+      nativeNode.addEventListener("change", () => {
+        scopeReactiveData.data[id] = nativeNode.value;
       });
     }
   },

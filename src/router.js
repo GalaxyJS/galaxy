@@ -1,3 +1,4 @@
+import { ref } from "./bindings.js";
 import { EMPTY_CALL } from "./utils.js";
 import { create_in_next_frame, max_index } from "./dom-scheduler.js";
 
@@ -125,7 +126,7 @@ function Router(scope) {
   _this.viewports = {
     main: {
       tag: "div",
-      module: "<>router.activeModule",
+      module: ref.router.activeModule,
     },
   };
 
@@ -155,7 +156,7 @@ Router.prototype = {
 
         this.viewports[vp] = {
           tag: "div",
-          module: "<>router.viewports." + vp,
+          module: ref.router.viewports[vp],
         };
       });
     });

@@ -1,12 +1,10 @@
 import { clone } from "../utils.js";
 import {
   create_child_scope,
-  destroy_nodes, get_property_setter_for_node, make_binding,
-  property_rd_lookup,
+  destroy_nodes, get_property_setter_for_node, bindProperty,
 } from "../view.js";
 import ArrayChange from "../array-change.js";
 import { create_in_next_frame } from "../dom-scheduler.js";
-import { get_bindings } from "../bindings.js";
 
 export const repeat_property = {
   type: "reactive",
@@ -44,19 +42,8 @@ export const repeat_property = {
       viewNode.localPropertyNames.add(config.as);
       viewNode.localPropertyNames.add(config.indexAs);
 
-      const bindings = get_bindings(config.data);
-      if (bindings.propertyKeys.length) {
-        make_binding(viewNode, "repeat", undefined, config.scope, bindings, viewNode);
-        bindings.propertyKeys.forEach((path) => {
-          try {
-            const rd = property_rd_lookup(config.scope, path);
-            viewNode.finalize.push(() => {
-              rd.removeNode(viewNode);
-            });
-          } catch (error) {
-            console.error("Could not find: " + path + "\n", error);
-          }
-        });
+      if (typeof config.data === "function") {
+        bindProperty(viewNode, "repeat", config.data, config.scope);
       } else if (config.data instanceof Array) {
         const setter = viewNode.setters["repeat"] = get_property_setter_for_node(repeat_property, viewNode, config.data, null);
         const value = new ArrayChange();
@@ -95,14 +82,14 @@ export const repeat_property = {
         initialChanges.original = value;
         initialChanges.type = "reset";
         initialChanges.params = value;
-        changes = value.changes = initialChanges;
+        changes = initialChanges;
       } else if (value instanceof Object) {
         const output = Object.entries(value).map(([key, value]) => ({ key, value }));
         const initialChanges = new ArrayChange();
         initialChanges.original = output;
         initialChanges.type = "reset";
         initialChanges.params = output;
-        changes = value.changes = initialChanges;
+        changes = initialChanges;
       } else {
         changes = {
           type: "reset",

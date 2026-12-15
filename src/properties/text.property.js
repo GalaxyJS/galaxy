@@ -1,3 +1,5 @@
+const textKey = Symbol('text');
+
 export const text_3_property = {
   type: 'prop',
   key: 'nodeValue'
@@ -21,11 +23,11 @@ export const text_property = {
     }
 
     const nativeNode = viewNode.node;
-    const textNode = nativeNode['<>text'];
+    const textNode = nativeNode[textKey];
     if (textNode) {
       textNode.nodeValue = textValue;
     } else {
-      const tn = nativeNode['<>text'] = document.createTextNode(textValue);
+      const tn = nativeNode[textKey] = document.createTextNode(textValue);
       nativeNode.insertBefore(tn, nativeNode.firstChild);
     }
   }

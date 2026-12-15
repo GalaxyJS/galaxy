@@ -130,3 +130,4 @@ Scope.prototype.useRouter = function() {
 };
 
 export { boot, setupTimeline, Galaxy, Scope, Router, Module, View };
+export { ref } from "./src/bindings.js";

@@ -175,6 +175,7 @@ function ReactiveData(id, data, p) {
   this.id = parent.id + (id ? '.' + id : '|Scope');
   this.keyInParent = id;
   this.nodesMap = Object.create(null);
+  this.subscribers = null;
   this.parent = parent;
   /**
    *
@@ -481,12 +482,23 @@ ReactiveData.prototype = {
     const map = _this.nodesMap[propertyKey];
     // notify the observers on the data
     Observer.notify(_this.data, propertyKey, value);
+    _this.subscribers?.get(propertyKey)?.forEach(invalidate => invalidate());
 
     if (map) {
       for (let i = 0, len = map.nodes.length; i < len; i++) {
         _this.syncNode(map.types[i], map.nodes[i], map.keys[i], value, sameValueObject, fromChild);
       }
     }
+  },
+  subscribe: function (key, invalidate) {
+    const subscribers = this.subscribers ??= new Map();
+    if (!subscribers.has(key)) subscribers.set(key, new Set());
+    const listeners = subscribers.get(key);
+    listeners.add(invalidate);
+    return () => {
+      listeners.delete(invalidate);
+      if (!listeners.size) subscribers.delete(key);
+    };
   },
   /**
    *

@@ -1,4 +1,4 @@
-import { get_bindings } from "../bindings.js";
+import { refPath } from "../bindings.js";
 
 const IGNORE_TYPES = ["radio", "checkbox", "button", "reset", "submit"];
 
@@ -35,8 +35,7 @@ export const value_property = {
       );
     }
 
-    const bindings = get_bindings(viewNode.blueprint.value);
-    const id = bindings.propertyKeys[0].split(".").pop();
+    const id = refPath(viewNode.blueprint.value).at(-1);
     if (nativeNode.tagName === "SELECT") {
       const observer = new MutationObserver(() => {
         viewNode.rendered.then(() => {

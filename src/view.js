@@ -1,15 +1,13 @@
 import { clone, def_prop, EMPTY_CALL, obj_keys } from "./utils.js";
 import Scope from "./scope.js";
 import ViewNode from "./view-node.js";
-import ArrayChange from "./array-change.js";
+import Observer from "./observer.js";
 import { NODE_BLUEPRINT_PROPERTY_MAP, VALID_TAG_NAMES } from "./constants.js";
 import prop_setter from "./setters/prop.js";
 import attr_setter from "./setters/attr.js";
 import reactive_setter from "./setters/reactive.js";
 import ReactiveData from "./reactive-data.js";
-import { get_bindings } from "./bindings.js";
-
-const PROPERTY_NAME_SPLITTER_RE = /\.|\[([^\[\]\n]+)]|([^.\n\[\]]+)/g;
+import { refPath, bindExpression } from "./bindings.js";
 
 const REACTIVE_BEHAVIORS = {};
 
@@ -27,69 +25,6 @@ const PROPERTY_SETTERS = {
   "attr": attr_setter,
   "reactive": reactive_setter,
 };
-
-function parse_bind_exp_string(propertyKey, clean) {
-  const matches = propertyKey.match(PROPERTY_NAME_SPLITTER_RE);
-  const result = matches.filter(a => a !== "" && a !== ".");
-
-  if (clean) {
-    return result.map(p => {
-      if (p.indexOf("[") === 0) {
-        return p.substring(1, p.length - 1);
-      }
-      return p;
-    });
-  }
-
-  return result;
-}
-
-/**
- *
- * @param data
- * @param {string} properties
- * @return {*}
- */
-function safe_property_lookup(data, properties) {
-  const propertiesArr = parse_bind_exp_string(properties, true);
-  let property = propertiesArr[0];
-  const original = data;
-  let target = data;
-  let temp = data;
-  // var nestingLevel = 0;
-  if (data[property] === undefined) {
-    while (temp.__parent__) {
-      if (temp.__parent__.hasOwnProperty(property)) {
-        target = temp.__parent__;
-        break;
-      }
-
-      temp = temp.__parent__;
-    }
-
-    // if the property is not found in the parents then return the original object as the context
-    if (target[property] === undefined) {
-      target = original;
-    }
-  }
-
-  target = target || {};
-  const lastIndex = propertiesArr.length - 1;
-  propertiesArr.forEach(function(key, i) {
-    target = target[key];
-
-    if (i !== lastIndex && !(target instanceof Object)) {
-      target = {};
-    }
-  });
-
-  if (target instanceof ArrayChange) {
-    return target.getInstance();
-  }
-
-  return target === undefined ? null : target;
-}
-
 
 /**
  *
@@ -122,333 +57,86 @@ export function create_child_scope(parent) {
   return result;
 }
 
-export function property_lookup(data, key) {
-  const propertiesArr = parse_bind_exp_string(key, true);
-  const firstKey = propertiesArr[0];
-
-  if (!data || typeof data !== "object" || !firstKey) {
-    return data;
-  }
-
-  const original = data;
-  let target = data;
-  let current = data;
-  const visitedParents = new Set();
-
-  if (data[firstKey] === undefined) {
-    while (current && current.__parent__ && typeof current.__parent__ === "object") {
-      const parent = current.__parent__;
-
-      // Protect against accidental circular __parent__ chains.
-      if (visitedParents.has(parent)) {
-        throw Error("Circular parent chain detected while looking up `" + firstKey + "`.");
-      }
-      visitedParents.add(parent);
-
-      if (Object.prototype.hasOwnProperty.call(parent, firstKey)) {
-        target = parent;
+// Look up only the first segment in parent scopes: a missing nested key
+// belongs to its object, not to a similarly named property in a parent.
+function resolvePath(scope, node, path, repeat = false) {
+  const local = path[0] === "this";
+  let owner = local ? node?.data : scope;
+  const start = local ? 1 : 0;
+  if (!owner || path.length <= start) throw new Error("Expected a ref with a property path.");
+  if (!local) {
+    for (let parent = scope; parent; parent = parent.__parent__) {
+      if (Object.hasOwn(parent, path[0])) {
+        owner = parent;
         break;
       }
-
-      current = parent;
-    }
-
-    // If the property is not found in the parents then return the original object as the context.
-    if (target[firstKey] === undefined) {
-      return original;
     }
   }
 
-  return target;
+  let rd = owner.__rd__ || new ReactiveData(null, owner, owner instanceof Scope ? owner.moduleId : "child");
+  for (let i = start; i < path.length; i++) {
+    const key = path[i];
+    if (key === "__proto__" || key === "__rd__" || key === "__parent__" || key === "__scope__") {
+      throw new Error(`Reserved GalaxyJS ref key: ${key}`);
+    }
+    const value = Object.hasOwn(rd.data, key) ? rd.data[key] : undefined;
+    const object = value !== null && typeof value === "object";
+    if (i === path.length - 1) {
+      if (object && !rd.shadow[key]) new ReactiveData(key, value, rd);
+      else rd.addKeyToShadow(key, repeat);
+      return { rd, key };
+    }
+    rd = rd.shadow[key] || new ReactiveData(key, object ? value : null, rd);
+  }
 }
 
-/**
- *
- * @param data
- * @param absoluteKey
- * @returns {ReactiveData}
- */
-export function property_rd_lookup(data, absoluteKey) {
-  const keys = absoluteKey.split(".");
-  const li = keys.length - 1;
-  let target = data;
-  keys.forEach(function(p, i) {
-    target = property_lookup(target, p);
+export function bindProperty(node, key, value, scope) {
+  const path = refPath(value);
+  if (path) {
+    const source = resolvePath(scope, node, path, key === "repeat");
+    source.rd.addNode(node, key, source.key);
+    return;
+  }
 
-    if (i !== li) {
-      if (!target[p]) {
-        const rd = target.__rd__.refs.filter(ref => ref.shadow[p])[0];
-        target = rd.shadow[p].data;
-      } else {
-        target = target[p];
-      }
-    }
+  // Property handlers such as repeat distinguish computed values from direct
+  // models. Evaluate once, outside the setter, so DOM work cannot capture reads.
+  let result;
+  activate_property_for_node(node, key, null, () => result);
+  bindExpression(node, value, (path) => resolvePath(scope, node, path), (next) => {
+    result = next;
+    node.setters[key]();
   });
-
-  return target.__rd__;
 }
 
-const EXPRESSION_ARGS_FUNC_CACHE = {};
-
-export function create_args_provider_fn(propertyValues) {
-  const id = propertyValues.join();
-
-  if (EXPRESSION_ARGS_FUNC_CACHE[id]) {
-    return EXPRESSION_ARGS_FUNC_CACHE[id];
-  }
-
-  let functionContent = "return [";
-  let middle = [];
-  for (let i = 0, len = propertyValues.length; i < len; i++) {
-    const val = propertyValues[i];
-    if (typeof val === "string") {
-      if (val.indexOf("<>this.") === 0) {
-        middle.push("_prop(this.data, \"" + val.replace("<>this.", "") + "\")");
-      } else if (val.indexOf("<>") === 0) {
-        middle.push("_prop(scope, \"" + val.replace("<>", "") + "\")");
-      }
-    } else {
-      middle.push("_var[" + i + "]");
+// Component props and module inputs can contain callbacks. Only DOM maps
+// (class, style and dataset) evaluate their function-valued entries.
+export function bind_subjects_to_data(node, subjects, scope, cloneSubject, bindings = node.bindings, expressions = true) {
+  const target = cloneSubject ? clone(subjects) : subjects;
+  for (const name of obj_keys(target)) {
+    const value = target[name];
+    const path = refPath(value);
+    if (path) {
+      const { rd, key } = resolvePath(scope, node, path);
+      def_prop(target, name, {
+        enumerable: true,
+        configurable: true,
+        get: () => rd.data[key],
+        set(next) {
+          if (rd.data[key] !== next) rd.data[key] = next;
+        },
+      });
+      rd.addNode(target, name, key);
+      bindings.push(() => rd.removeNode(target));
+    } else if (expressions && typeof value === "function") {
+      bindExpression(node, value, (path) => resolvePath(scope, node, path), (next) => {
+        target[name] = next;
+        Observer.notify(target, name, next);
+      });
+    } else if (value && typeof value === "object" && !Array.isArray(value) && !value.__singleton__) {
+      bind_subjects_to_data(node, value, scope, false, bindings, expressions);
     }
   }
-  functionContent += middle.join(",") + "]";
-
-  const func = new Function("scope, _prop , _var", functionContent);
-  EXPRESSION_ARGS_FUNC_CACHE[id] = func;
-
-  return func;
-}
-
-export function create_expression_fn(host, scope, handler, keys, values) {
-  if (!values[0]) {
-    if (host instanceof ViewNode) {
-      values[0] = host.data;
-    } else {
-      values[0] = scope;
-    }
-  }
-
-  const getExpressionArguments = create_args_provider_fn(values);
-
-  return function() {
-    let args = [];
-    try {
-      args = getExpressionArguments.call(host, scope, safe_property_lookup, values);
-    } catch (ex) {
-      console.error("Can't find the property: \n" + keys.join("\n"), "\n\nIt is recommended to inject the parent object instead" +
-        " of its property.\n\n", scope, "\n", ex);
-    }
-
-    return handler.apply(host, args);
-  };
-}
-
-/**
- *
- * @param bindings
- * @param target
- * @param scope
- * @returns {Function|boolean}
- */
-export function get_expression_fn(bindings, target, scope) {
-  if (!bindings.isExpression) {
-    return false;
-  }
-
-  if (bindings.expressionFn) {
-    return bindings.expressionFn;
-  }
-
-  // Generate expression arguments
-  try {
-    bindings.expressionFn = create_expression_fn(target, scope, bindings.handler, bindings.propertyKeys, bindings.propertyValues);
-    return bindings.expressionFn;
-  } catch (exception) {
-    throw Error(exception.message + "\n" + bindings.propertyKeys);
-  }
-}
-
-/**
- *
- * @param {ViewNode | Object} target
- * @param {String} targetKeyName
- * @param {ReactiveData} hostReactiveData
- * @param {ReactiveData} scopeData
- * @param {Object} bindings
- * @param {ViewNode | undefined} root
- */
-export function make_binding(target, targetKeyName, hostReactiveData, scopeData, bindings, root) {
-  const propertyKeys = bindings.propertyKeys;
-  const expressionFn = get_expression_fn(bindings, root, scopeData);
-
-  let propertyScopeData = scopeData;
-  let propertyKey = null;
-  let childPropertyKeyPath = null;
-  let initValue = null;
-  let propertyKeyPathItems = [];
-  for (let i = 0, len = propertyKeys.length; i < len; i++) {
-    propertyKey = propertyKeys[i];
-    childPropertyKeyPath = null;
-    const bindType = bindings.bindTypes[i];
-    // let matches = propertyKey.match(PROPERTY_NAME_SPLITTER_RE);
-    // propertyKeyPathItems = matches.filter(a => a !== '' && a !== '.');
-    propertyKeyPathItems = parse_bind_exp_string(propertyKey);
-
-    if (propertyKeyPathItems.length > 1) {
-      propertyKey = propertyKeyPathItems[0];
-      childPropertyKeyPath = propertyKeyPathItems.slice(1).join(".");
-    }
-
-    if (!hostReactiveData && scopeData /*&& !(scopeData instanceof G.Scope)*/) {
-      if ("__rd__" in scopeData) {
-        hostReactiveData = scopeData.__rd__;
-      } else {
-        hostReactiveData = new ReactiveData(null, scopeData, scopeData instanceof Scope ? scopeData.moduleId : "child");
-      }
-    }
-
-    if (propertyKeyPathItems[0] === "Scope") {
-      throw new Error("`Scope` keyword must be omitted when it is used  used in bindings: " + propertyKeys.join("."));
-    }
-
-    if (propertyKey.indexOf("[") === 0) {
-      propertyKey = propertyKey.substring(1, propertyKey.length - 1);
-    }
-
-    // If the property name is `this` and its index is zero, then it is pointing to the ViewNode.data property
-    if (propertyKeyPathItems[0] === "this" && propertyKey === "this" && root instanceof ViewNode) {
-      propertyKey = propertyKeyPathItems[1];
-      bindings.propertyKeys = propertyKeyPathItems.slice(2);
-      childPropertyKeyPath = null;
-      hostReactiveData = new ReactiveData("data", root.data, "this");
-      propertyScopeData = property_lookup(root.data, propertyKey);
-    } else if (propertyScopeData) {
-      // Look for the property host object in scopeData hierarchy
-      propertyScopeData = property_lookup(propertyScopeData, propertyKey);
-    }
-
-    initValue = propertyScopeData;
-    if (propertyScopeData !== null && typeof propertyScopeData === "object") {
-      initValue = propertyScopeData[propertyKey];
-    }
-
-    let reactiveData;
-    if (initValue instanceof Object) {
-      reactiveData = new ReactiveData(propertyKey, initValue, hostReactiveData || scopeData.__scope__.__rd__);
-    } else if (childPropertyKeyPath) {
-      reactiveData = new ReactiveData(propertyKey, null, hostReactiveData);
-    } else if (hostReactiveData) {
-      // if the propertyKey is used for a repeat reactive property, then we assume its type is Array.
-      hostReactiveData.addKeyToShadow(propertyKey, targetKeyName === "repeat");
-    }
-
-    if (childPropertyKeyPath === null) {
-      if (!(target instanceof ViewNode)) {
-        def_prop(target, targetKeyName, {
-          set: function ref_set(newValue) {
-            // console.warn('It is not allowed', hostReactiveData, targetKeyName);
-            // Not sure about this part
-            // This will provide binding to primitive data types as well.
-            if (expressionFn) {
-              // console.log(newValue, target[targetKeyName], targetKeyName, propertyKey);
-              // console.warn('It is not allowed to set value for an expression', targetKeyName, newValue);
-              return;
-            }
-
-            if (hostReactiveData.data[propertyKey] === newValue) {
-              return;
-            }
-
-            hostReactiveData.data[propertyKey] = newValue;
-          },
-          get: function ref_get() {
-            if (expressionFn) {
-              return expressionFn();
-            }
-
-            return hostReactiveData.data[propertyKey];
-          },
-          enumerable: true,
-          configurable: true,
-        });
-      }
-
-      if (hostReactiveData && scopeData instanceof Scope) {
-        // If the propertyKey is referring to some local value then there is no error
-        if (target instanceof ViewNode && target.localPropertyNames.has(propertyKey)) {
-          return;
-        }
-
-        // throw new Error('Binding to Scope direct properties is not allowed.\n' +
-        //   'Try to define your properties on Scope.data.{property_name}\n' + 'path: ' + scopeData.uri.parsedURL + '\nProperty name: `' +
-        //   propertyKey + '`\n');
-      }
-
-      hostReactiveData.addNode(target, targetKeyName, propertyKey, bindType, expressionFn);
-    }
-
-    if (childPropertyKeyPath !== null) {
-      make_binding(target, targetKeyName, reactiveData, initValue, Object.assign({}, bindings, { propertyKeys: [childPropertyKeyPath] }), root);
-    }
-  }
-}
-
-/**
- * Bind subjects to the data and takes care of dependent objects
- * @param viewNode
- * @param subjects
- * @param data
- * @param cloneSubject
- * @returns {*}
- */
-export function bind_subjects_to_data(viewNode, subjects, data, cloneSubject) {
-  const keys = obj_keys(subjects);
-  let attributeName;
-  let attributeValue;
-  const subjectsClone = cloneSubject ? clone(subjects) : subjects;
-
-  let parentReactiveData;
-  if (!(data instanceof Scope)) {
-    parentReactiveData = new ReactiveData(null, data, "BSTD");
-  }
-
-  for (let i = 0, len = keys.length; i < len; i++) {
-    attributeName = keys[i];
-    attributeValue = subjectsClone[attributeName];
-
-    // Object that have __singleton property will be ignored
-    if (attributeValue.__singleton__) {
-      continue;
-    }
-
-    // if (attributeValue instanceof Galaxy.Router) {
-    //   console.log(attributeName, attributeValue)
-    //   continue;
-    // }
-
-    const bindings = get_bindings(attributeValue);
-    if (bindings.propertyKeys.length) {
-      make_binding(subjectsClone, attributeName, parentReactiveData, data, bindings, viewNode);
-      if (viewNode) {
-        bindings.propertyKeys.forEach(function(path) {
-          try {
-            const rd = property_rd_lookup(data, path);
-            viewNode.finalize.push(() => {
-              rd.removeNode(subjectsClone);
-            });
-          } catch (error) {
-            console.error("bind_subjects_to_data -> Could not find: " + path + "\n in", data, error);
-          }
-        });
-      }
-    }
-
-    if (attributeValue && typeof attributeValue === "object" && !(attributeValue instanceof Array)) {
-      bind_subjects_to_data(viewNode, attributeValue, data);
-    }
-  }
-
-  return subjectsClone;
+  return target;
 }
 
 /**
@@ -682,6 +370,7 @@ View.prototype = {
    * @returns {*}
    */
   getComponent: function(key, blueprint, scopeData) {
+    const bindings = [];
     let componentScope = scopeData;
     let componentBlueprint = blueprint;
     if (key) {
@@ -691,9 +380,9 @@ View.prototype = {
         }
 
         componentScope = create_child_scope(scopeData);
-        Object.assign(componentScope, blueprint.props || {});
+        Object.assign(componentScope, clone(blueprint.props || {}));
 
-        bind_subjects_to_data(null, componentScope, scopeData);
+        bind_subjects_to_data(null, componentScope, scopeData, false, bindings, false);
         componentBlueprint = this._components[key].call(null, componentScope, blueprint, this);
         if (blueprint instanceof Array) {
           throw new Error("A component's blueprint can NOT be an array. A component must have only one root node.");
@@ -706,6 +395,7 @@ View.prototype = {
     return {
       blueprint: Object.assign(blueprint, componentBlueprint),
       scopeData: componentScope,
+      bindings,
     };
   },
 
@@ -782,6 +472,7 @@ View.prototype = {
       const keys = obj_keys(_blueprint);
       const needInitKeys = [];
       const viewNode = new ViewNode(_blueprint, parent, _this, component.scopeData);
+      viewNode.bindings = component.bindings;
       parent.registerChild(viewNode, position);
 
       // Behaviors installation stage
@@ -803,9 +494,11 @@ View.prototype = {
         if (propertyKey === "children") continue;
 
         propertyValue = _blueprint[propertyKey];
-        const bindings = get_bindings(propertyValue);
-        if (bindings.propertyKeys.length) {
-          make_binding(viewNode, propertyKey, null, component.scopeData, bindings, viewNode);
+        if (viewNode.virtual) continue;
+        const type = NODE_BLUEPRINT_PROPERTY_MAP[propertyKey]?.type;
+        if (typeof propertyValue === "function" && type !== "none" && type !== "event" &&
+            !propertyKey.startsWith("_") && propertyKey !== "animations" && propertyKey !== "on") {
+          bindProperty(viewNode, propertyKey, propertyValue, component.scopeData);
         } else {
           set_property_for_node(viewNode, propertyKey, propertyValue);
         }

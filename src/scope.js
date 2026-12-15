@@ -35,6 +35,8 @@ export default class Scope {
         this.element.data,
         this.parentScope,
         true,
+        this.element.bindings,
+        false,
       )
       : {};
     def_prop(this, "data", {

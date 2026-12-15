@@ -1,4 +1,4 @@
-import { get_bindings } from "../bindings.js";
+import { refPath } from "../bindings.js";
 
 /**
  *
@@ -25,8 +25,7 @@ export const checked_property = {
         'It uses its bound value as its `model` and expressions can not be used as model.\n');
     }
 
-    const bindings = get_bindings(viewNode.blueprint.checked);
-    const id = bindings.propertyKeys[0].split('.').pop();
+    const id = refPath(viewNode.blueprint.checked).at(-1);
     const nativeNode = viewNode.node;
     nativeNode.addEventListener('change', function () {
       const data = scopeReactiveData.data[id];

@@ -195,6 +195,7 @@ function ViewNode(blueprint, parent, view, nodeData) {
   _this.visible = true;
   _this.placeholder = create_comment(blueprint.tag || "div");
   _this.properties = new Set();
+  _this.bindings = [];
   _this.inDOM = false;
   _this.setters = {};
   _this.parent = parent;
@@ -528,6 +529,8 @@ ViewNode.prototype = {
     }
 
     _this.properties.forEach((reactiveData) => reactiveData.removeNode(_this));
+    for (const dispose of _this.bindings) dispose();
+    _this.bindings.length = 0;
     let len = _this.finalize.length;
     for (let i = 0; i < len; i++) {
       _this.finalize[i].call(_this);
