@@ -4,7 +4,18 @@
   <meta charset="UTF-8" />
   <link rel="icon" type="image/png" href="/favicon.ico">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GalaxyJS</title>
+  <title>GalaxyJS · Callable refs</title>
+  <style>
+    body { font: 17px/1.5 system-ui, sans-serif; color: #18263b; background: #f2f5fb; }
+    main { max-width: 26rem; margin: 10vh auto; padding: 2.5rem; background: white; border-radius: 1rem; }
+    h1 { margin: .5rem 0 1.5rem; overflow-wrap: anywhere; }
+    code { color: #5041c0; }
+    label { display: flex; align-items: center; gap: .65rem; margin-bottom: 1rem; }
+    input, button { font: inherit; accent-color: #5041c0; }
+    input:not([type]) { min-width: 0; flex: 1; padding: .4rem; border: 1px solid #adb7ca; border-radius: .4rem; }
+    button { cursor: pointer; border: 0; padding: .55rem 1.15rem; border-radius: .5rem; background: #5041c0; color: white; }
+    button + button { margin-left: .6rem; background: #eff0fa; color: #363375; }
+  </style>
 </head>
 <body>
 <div id="app"></div>
@@ -17,14 +28,6 @@
         boot({
           element: document.getElementById('app'),
           path: 'test.js',
-          // path: 'modules/main/binding-type-self.js',
-          // path: 'modules/main/multi-tween.test.js',
-          // path: 'modules/main/component-test.js',
-          // path: 'modules/main/list-performance.js',
-          // path: 'modules/main/if-performance.js',
-          // path: 'modules/main/animation-test.js',
-          // path: 'modules/main/mods.js',
-          // path: 'modules/main/compute-fn.js',
         }).then(function (module) {
           module.start();
         });
